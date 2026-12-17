@@ -1,7 +1,5 @@
 #include <chrono>
-#include <cstdlib>
 #include <iostream>
-#include <limits>
 #include <string>
 #include <thread>
 
@@ -13,9 +11,12 @@ public:
     void play();
 
 private:
-    static const int kSize = 9;
+    static const int kWidth = 3;
+    static const int kCellCount = kWidth * kWidth;
+    static const int kLineCount = 8;
+    static const int kLines[kLineCount][kWidth];
 
-    char board_[kSize];
+    char board_[kCellCount];
     int current_player_;
     int move_count_;
 
@@ -23,15 +24,22 @@ private:
     void drawBoard() const;
     void printBlockRow() const;
     void printMarkRow(int row) const;
-    int readMove();
-    bool isValidMove(int position) const;
+    bool readMove(int &position);
+    bool parseMove(const string &input, int &position) const;
+    bool isEmptyCell(int position) const;
     bool hasWinner() const;
     char currentMark() const;
     void switchPlayer();
 };
 
+const int TicTacToe::kLines[TicTacToe::kLineCount][TicTacToe::kWidth] = {
+    {0, 1, 2}, {3, 4, 5}, {6, 7, 8},
+    {0, 3, 6}, {1, 4, 7}, {2, 5, 8},
+    {0, 4, 8}, {2, 4, 6}
+};
+
 TicTacToe::TicTacToe() : current_player_(1), move_count_(0) {
-    for (int i = 0; i < kSize; ++i) {
+    for (int i = 0; i < kCellCount; ++i) {
         board_[i] = static_cast<char>('1' + i);
     }
 }
@@ -45,8 +53,9 @@ void TicTacToe::printBlockRow() const {
 }
 
 void TicTacToe::printMarkRow(int row) const {
-    cout << "  " << board_[row * 3] << "  █  " << board_[row * 3 + 1]
-         << "  █  " << board_[row * 3 + 2] << endl;
+    int first = row * kWidth;
+    cout << "  " << board_[first] << "  █  " << board_[first + 1]
+         << "  █  " << board_[first + 2] << endl;
 }
 
 void TicTacToe::drawBoard() const {
@@ -55,11 +64,11 @@ void TicTacToe::drawBoard() const {
     cout << "Player 1 (X)  -  Player 2 (O)" << endl;
     cout << endl;
 
-    for (int row = 0; row < 3; ++row) {
+    for (int row = 0; row < kWidth; ++row) {
         printBlockRow();
         printMarkRow(row);
         printBlockRow();
-        if (row < 2) {
+        if (row < kWidth - 1) {
             cout << "█████████████████" << endl;
         }
     }
@@ -74,44 +83,54 @@ void TicTacToe::switchPlayer() {
     current_player_ = (current_player_ == 1) ? 2 : 1;
 }
 
-bool TicTacToe::isValidMove(int position) const {
-    if (position < 1 || position > kSize) {
-        return false;
-    }
+bool TicTacToe::isEmptyCell(int position) const {
     char cell = board_[position - 1];
     return cell != 'X' && cell != 'O';
 }
 
-int TicTacToe::readMove() {
+// 只接受單一個 1~9 的數字（前後空白可忽略），例如 "5abc"、"9 9" 都視為錯誤
+bool TicTacToe::parseMove(const string &input, int &position) const {
+    size_t begin = input.find_first_not_of(" \t\r");
+    if (begin == string::npos) {
+        return false;
+    }
+    size_t end = input.find_last_not_of(" \t\r");
+    if (end != begin) {
+        return false;
+    }
+
+    char digit = input[begin];
+    if (digit < '1' || digit > '9') {
+        return false;
+    }
+    position = digit - '0';
+    return isEmptyCell(position);
+}
+
+// 讀取目前玩家的下一步；輸入結束 (EOF) 時回傳 false
+bool TicTacToe::readMove(int &position) {
     while (true) {
         drawBoard();
         cout << "Player " << current_player_ << ", 請輸入『1~9』的數字：";
 
-        int position = 0;
-        if (cin >> position && isValidMove(position)) {
-            return position;
+        string input;
+        if (!getline(cin, input)) {
+            cout << endl;
+            return false;
+        }
+        if (parseMove(input, position)) {
+            return true;
         }
 
-        if (cin.eof()) {
-            exit(0);
-        }
-        cin.clear();
-        cin.ignore(numeric_limits<streamsize>::max(), '\n');
         cout << "請重新輸入下一步" << endl;
         this_thread::sleep_for(chrono::seconds(1));
     }
 }
 
 bool TicTacToe::hasWinner() const {
-    static const int kLines[8][3] = {
-        {0, 1, 2}, {3, 4, 5}, {6, 7, 8},
-        {0, 3, 6}, {1, 4, 7}, {2, 5, 8},
-        {0, 4, 8}, {2, 4, 6}
-    };
-
-    for (int i = 0; i < 8; ++i) {
-        if (board_[kLines[i][0]] == board_[kLines[i][1]] &&
-            board_[kLines[i][1]] == board_[kLines[i][2]]) {
+    for (int i = 0; i < kLineCount; ++i) {
+        char first = board_[kLines[i][0]];
+        if (first == board_[kLines[i][1]] && first == board_[kLines[i][2]]) {
             return true;
         }
     }
@@ -119,8 +138,8 @@ bool TicTacToe::hasWinner() const {
 }
 
 void TicTacToe::play() {
-    while (true) {
-        int position = readMove();
+    int position = 0;
+    while (readMove(position)) {
         board_[position - 1] = currentMark();
         ++move_count_;
 
@@ -129,7 +148,7 @@ void TicTacToe::play() {
             cout << "==>Player " << current_player_ << " win" << endl;
             return;
         }
-        if (move_count_ == kSize) {
+        if (move_count_ == kCellCount) {
             drawBoard();
             cout << "==>Game draw" << endl;
             return;
